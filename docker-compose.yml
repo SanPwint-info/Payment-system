@@ -1,0 +1,24 @@
+services:
+  bank-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: corebank
+      POSTGRES_USER: ${BANK_DB_USER}
+      POSTGRES_PASSWORD: ${BANK_DB_PASSWORD}
+    ports:
+      - "5433:5432"   # optional: lets you connect with pgAdmin or DBeaver
+    volumes:
+      - ./core-bank/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - bank-data:/var/lib/postgresql/data
+
+  core-bank:
+    build: ./core-bank
+    environment:
+      ConnectionStrings__Bank: Host=bank-db;Database=corebank;Username=${BANK_DB_USER};Password=${BANK_DB_PASSWORD}
+    depends_on:
+      - bank-db
+    ports:
+      - "8081:8080"
+
+volumes:
+  bank-data:

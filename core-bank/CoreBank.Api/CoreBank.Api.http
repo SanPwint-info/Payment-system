@@ -1,0 +1,6 @@
+@CoreBank.Api_HostAddress = http://localhost:5180
+
+GET {{CoreBank.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

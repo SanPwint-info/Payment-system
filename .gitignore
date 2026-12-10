@@ -1,0 +1,11 @@
+# Build output
+**/bin/
+**/obj/
+**/.vs/
+
+# Secrets (never upload)
+.env
+
+# Visual Studio user files
+*.user
+*.suo
