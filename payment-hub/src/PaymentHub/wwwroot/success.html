@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment successful</title>
+<link rel="stylesheet" href="/css/result.css">
+</head>
+<body>
+<main>
+  <div class="banner" id="demoBanner" hidden>
+    Preview with sample data. For a real payment open <code>/payment/success?id=&lt;payment id&gt;</code>.
+  </div>
+
+  <div class="card" id="card"><p class="muted">Loading…</p></div>
+</main>
+
+<script src="/js/result.js"></script>
+<script>
+function render(p) {
+  document.getElementById('card').innerHTML = `
+    <div class="icon ok">✓</div>
+    <h1>Payment successful</h1>
+    <div class="amount">${money(p.amount)} ${esc(p.currency)}</div>
+    <dl>
+      <div><dt>Reference</dt><dd>${esc(p.hubReference)}</dd></div>
+      <div><dt>Bank reference</dt><dd>${esc(p.bankReference || '—')}</dd></div>
+      <div><dt>From account</dt><dd>${esc(maskAccount(p.payerAccount))}</dd></div>
+      <div><dt>To account</dt><dd>${esc(maskAccount(p.payeeAccount))}</dd></div>
+      <div><dt>Date</dt><dd>${esc(fmtDate(p.completedAt))}</dd></div>
+    </dl>
+    <div class="actions">
+      <button onclick="window.print()">Print receipt</button>
+      <a class="primary" href="/">New payment</a>
+    </div>`;
+}
+initResultPage('SUCCESS', render);
+</script>
+</body>
+</html>
