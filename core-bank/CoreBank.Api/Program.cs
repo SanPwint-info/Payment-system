@@ -19,7 +19,16 @@ foreach (var item in builder.Configuration.GetSection("Accounts").GetChildren())
 var processed = new Dictionary<string, BankResponse>();
 var sync = new object();
 
-app.MapPost("/api/v1/transactions/process", (HttpRequest http, ProcessRequest req) =>
+// ---- TEST SIMULATION (testing only; keep Enabled=false for real checks) ----
+var sim = builder.Configuration.GetSection("Simulation");
+var simEnabled = sim.GetValue("Enabled", false);
+var simApproved = sim.GetValue("ApprovedPercent", 60);
+var simDeclined = sim.GetValue("DeclinedPercent", 20);
+var simBadRequest = sim.GetValue("BadRequestPercent", 10);
+var simServerError = sim.GetValue("ServerErrorPercent", 5);
+var simTimeoutSeconds = sim.GetValue("TimeoutSeconds", 20);
+
+app.MapPost("/api/v1/transactions/process", async (HttpRequest http, ProcessRequest req) =>
 {
     // 1. Check the API key
     if (!http.Headers.TryGetValue("X-Bank-Api-Key", out var rawKey) ||
@@ -58,19 +67,86 @@ app.MapPost("/api/v1/transactions/process", (HttpRequest http, ProcessRequest re
         return Results.BadRequest(new { status = "ERROR", code = "INVALID_REQUEST", message = "Amount must be a positive whole number of MMK." });
     }
 
+    // 5. Replay: a retry always gets the same answer, never a new random one
     lock (sync)
     {
-        // 5. Replay the earlier answer if this request was already processed
+        if (processed.TryGetValue(idempotencyKey.ToString(), out var earlier))
+            return Results.Ok(earlier);
+    }
+
+    // 6. Simulation: pick a random outcome for this new request
+    if (simEnabled)
+    {
+        var roll = Random.Shared.Next(100);
+        var outcome = roll < simApproved ? "APPROVED"
+            : roll < simApproved + simDeclined ? "DECLINED"
+            : roll < simApproved + simDeclined + simBadRequest ? "BAD_REQUEST"
+            : roll < simApproved + simDeclined + simBadRequest + simServerError ? "SERVER_ERROR"
+            : "TIMEOUT";
+
+        Console.WriteLine($"[SIM] {outcome} for {idempotencyKey}");
+
+        if (outcome == "BAD_REQUEST")
+            return Results.BadRequest(new { status = "ERROR", code = "INVALID_REQUEST", message = "Simulated bad request" });
+
+        if (outcome == "SERVER_ERROR")
+            return Results.StatusCode(500);
+
+        if (outcome == "TIMEOUT")
+        {
+            await Task.Delay(TimeSpan.FromSeconds(simTimeoutSeconds));
+            return Results.StatusCode(500);
+        }
+
+        if (outcome == "DECLINED")
+        {
+            var declined = Declined(idempotencyKey, "51", "Insufficient funds", req.Amount, DateTimeOffset.UtcNow);
+            lock (sync) { processed[idempotencyKey.ToString()] = declined; }
+            return Results.Ok(declined);
+        }
+
+        // APPROVED: continue to the real processing below
+    }
+
+    // 7. Real decision: approve or decline by balance, then store the answer
+    lock (sync)
+    {
         if (processed.TryGetValue(idempotencyKey.ToString(), out var previous))
             return Results.Ok(previous);
 
-        // 6. Decide: approve or decline
         var response = Decide(req, amount, idempotencyKey);
-
-        // 7. Remember the answer so retries get the same result
         processed[idempotencyKey.ToString()] = response;
         return Results.Ok(response);
     }
+});
+
+app.MapGet("/api/v1/transactions/{idempotencyKey:guid}", (HttpRequest http, Guid idempotencyKey) =>
+{
+    if (!http.Headers.TryGetValue("X-Bank-Api-Key", out var rawKey) ||
+        !IsValidKey(rawKey.ToString(), expectedKeyHash))
+    {
+        return Results.Json(new
+        {
+            messageType = "0210",
+            status = "ERROR",
+            code = "INVALID_API_KEY",
+            message = "API key is missing or invalid."
+        }, statusCode: 401);
+    }
+
+    lock (sync)
+    {
+        if (processed.TryGetValue(idempotencyKey.ToString(), out var previous))
+            return Results.Ok(previous);
+    }
+
+    return Results.Json(new
+    {
+        messageType = "0210",
+        status = "ERROR",
+        code = "TRANSACTION_NOT_FOUND",
+        message = "No transaction for this idempotency key."
+    }, statusCode: 404);
 });
 
 BankResponse Decide(ProcessRequest req, decimal amount, Guid idempotencyKey)
