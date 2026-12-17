@@ -1,0 +1,27 @@
+### Create a payment (public)
+POST https://localhost:50445/api/payments
+Content-Type: application/json
+X-Idempotency-Key: 3f2b9c1e-7a4d-4e8b-9c0f-1a2b3c4d5e6f
+
+{
+  "bankCode": "CBANK",
+  "payerAccount": "0012345678",
+  "payerName": "Jane Doe",
+  "payeeAccount": "0087654321",
+  "payeeName": "Acme Supplies",
+  "amount": 125000,
+  "currency": "MMK",
+  "purpose": "Invoice INV-0042"
+}
+
+### Admin login (sets a session cookie)
+POST https://localhost:50445/api/admin/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "your-admin-password" }
+
+### Admin only: list all transactions (401 without the cookie)
+GET https://localhost:50445/api/admin/transactions?page=1&pageSize=20
+
+### Admin only: list successful transactions
+GET https://localhost:50445/api/admin/success-transactions

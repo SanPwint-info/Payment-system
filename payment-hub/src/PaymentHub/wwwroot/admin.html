@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin - Payment Hub</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#667085; --line:#d9dde5;
+          --accent:#2457c5; --ok:#1a7f4b; --bad:#c0392b; --wait:#b7791f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171d; --card:#1d222b; --text:#e7eaf0; --muted:#9aa3b2; --line:#323946;
+            --accent:#6c9bff; --ok:#3ecf8e; --bad:#ff6b5b; --wait:#f0b429; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:16px; }
+  .cards .card { margin:0; }
+  .cards b { display:block; font-size:22px; margin-top:4px; }
+  .tabs { border-bottom:1px solid var(--line); margin-bottom:16px; }
+  .tabs button { background:none; border:0; border-bottom:2px solid transparent; padding:8px 14px; font-size:15px; color:var(--muted); cursor:pointer; }
+  .tabs button.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .filters, .form { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin:12px 0; }
+  .filters label, .form label { display:block; font-size:12px; color:var(--muted); margin-bottom:3px; }
+  input, select { padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; }
+  .btn { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font-size:14px; }
+  .btn.ghost { background:none; border:1px solid var(--line); color:var(--text); }
+  .btn.danger { background:var(--bad); }
+  .btn.small { padding:4px 10px; font-size:12px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap; }
+  th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); }
+  .SUCCESS, .ACTIVE { color:var(--ok); font-weight:600; }
+  .FAILED, .REVOKED, .EXPIRED { color:var(--bad); font-weight:600; }
+  .PENDING, .UNKNOWN, .EXPIRING, .RETIRED { color:var(--wait); font-weight:600; }
+  .pager { display:flex; gap:10px; align-items:center; justify-content:flex-end; margin-top:12px; font-size:14px; }
+  .muted { color:var(--muted); }
+  .banner { border:1px solid var(--wait); border-radius:10px; padding:10px 14px; margin-bottom:16px; }
+  .reveal { border:2px solid var(--ok); border-radius:12px; padding:14px; margin-bottom:16px; background:var(--card); }
+  .reveal code { display:block; margin:10px 0; padding:10px; border-radius:8px; background:var(--bg);
+                 border:1px solid var(--line); word-break:break-all; font-size:14px; user-select:all; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Payment Hub · Admin</h1>
+    <div><span class="muted" id="who"></span> <button class="btn ghost" id="logout">Log out</button></div>
+  </header>
+
+  <div class="tabs" id="tabs">
+    <button class="active" data-tab="all">All transactions</button>
+    <button data-tab="success">Success transactions</button>
+    <button data-tab="keys">API Keys</button>
+  </div>
+
+  <!-- ===================== Transactions ===================== -->
+  <section id="txPanel">
+    <div class="cards" id="cards"></div>
+    <div class="card">
+      <div class="filters">
+        <div id="statusBox"><label>Status</label>
+          <select id="status">
+            <option value="">All</option><option>SUCCESS</option><option>FAILED</option>
+            <option>PENDING</option><option>UNKNOWN</option>
+          </select></div>
+        <div><label>Search (reference / account)</label><input id="search" placeholder="e.g. PH2026… or 0012345678"></div>
+        <div><label>From date</label><input id="from" type="date"></div>
+        <div><label>To date</label><input id="to" type="date"></div>
+        <button class="btn" id="apply">Apply</button>
+        <button class="btn ghost" id="reset">Reset</button>
+      </div>
+      <div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+      <div class="pager">
+        <span class="muted" id="info"></span>
+        <button class="btn ghost" id="prev">Previous</button>
+        <button class="btn ghost" id="next">Next</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== API keys ===================== -->
+  <section id="keysPanel" hidden>
+    <div class="banner" id="kmsWarn" hidden>
+      <b>Master key is not configured.</b> Bank keys cannot be encrypted or read until you run
+      <code>dotnet user-secrets set "Kms:MasterKey" "&lt;base64&gt;"</code> and restart the app.
+    </div>
+
+    <!-- A newly created key is shown here ONCE. -->
+    <div class="reveal" id="reveal" hidden>
+      <b id="revealTitle"></b>
+      <p class="muted" id="revealNote"></p>
+      <code id="revealKey"></code>
+      <button class="btn" id="copyKey">Copy</button>
+      <button class="btn ghost" id="closeReveal">I have saved it, close</button>
+    </div>
+
+    <div class="card">
+      <h2>Hub keys <span class="muted" style="font-size:13px">(the bank uses these to call the Hub: X-Hub-Api-Key, stored as hash only)</span></h2>
+      <div class="form">
+        <div><label>Bank</label><select id="hubBank"></select></div>
+        <div><label>Label (optional)</label><input id="hubLabel" maxlength="100" placeholder="e.g. production webhook"></div>
+        <button class="btn" id="issueHub">Issue new key</button>
+      </div>
+      <div class="wrap"><table>
+        <thead><tr><th>Bank</th><th>Label</th><th>Key prefix</th><th>State</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+        <tbody id="hubKeys"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Bank keys <span class="muted" style="font-size:13px">(the Hub uses these to call the bank: X-Bank-Api-Key, stored encrypted)</span></h2>
+      <div class="form">
+        <div><label>Bank</label><select id="bankBank"></select></div>
+        <div><label>API key issued by the bank</label><input id="bankKey" type="password" autocomplete="off" size="36"></div>
+        <button class="btn" id="setBank">Save (replaces the active key)</button>
+      </div>
+      <div class="wrap"><table>
+        <thead><tr><th>Bank</th><th>Key</th><th>Status</th><th>Created</th><th>Retired</th><th>Last used</th><th></th></tr></thead>
+        <tbody id="bankKeys"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2>Audit log</h2>
+      <div class="wrap"><table>
+        <thead><tr><th>Time</th><th>Admin</th><th>Action</th><th>Type</th><th>Key id</th><th>Bank</th><th>Details</th><th>IP</th></tr></thead>
+        <tbody id="audit"></tbody></table></div>
+      <div class="pager">
+        <span class="muted" id="auditInfo"></span>
+        <button class="btn ghost" id="auditPrev">Previous</button>
+        <button class="btn ghost" id="auditNext">Next</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+let tab = 'all', page = 1, totalPages = 1;
+let auditPage = 1, auditPages = 1;
+const pageSize = 20;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = iso => iso ? new Date(iso).toLocaleString() : '—';   // shown in the browser's local time
+const money = n => Number(n).toLocaleString();
+
+// Every admin API call goes through here. A 401/403 means the session expired -> back to login.
+async function call(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (res.status === 401 || res.status === 403) { location.href = '/login.html'; throw new Error('auth'); }
+  const data = await res.json().catch(() => null);
+  return { ok: res.ok, status: res.status, data };
+}
+async function api(url) {
+  const r = await call('GET', url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.data;
+}
+
+/* ===================== Transactions ===================== */
+
+function buildQuery() {
+  const p = new URLSearchParams({ page, pageSize });
+  if (tab === 'all' && $('status').value) p.set('status', $('status').value);
+  if ($('search').value.trim()) p.set('search', $('search').value.trim());
+  if ($('from').value) p.set('fromUtc', new Date($('from').value + 'T00:00:00').toISOString());
+  if ($('to').value) {
+    const d = new Date($('to').value + 'T00:00:00'); d.setDate(d.getDate() + 1);   // include the whole end day
+    p.set('toUtc', d.toISOString());
+  }
+  return p.toString();
+}
+
+async function loadSummary() {
+  const s = await api('/api/admin/summary');
+  $('cards').innerHTML = [
+    ['Total', s.total, ''], ['Success', s.success, 'SUCCESS'], ['Failed', s.failed, 'FAILED'],
+    ['Pending', s.pending, 'PENDING'], ['Unknown', s.unknown, 'UNKNOWN'],
+    ['Success amount (MMK)', money(s.successAmount), 'SUCCESS']
+  ].map(([k, v, c]) => `<div class="card"><span class="muted">${k}</span><b class="${c}">${esc(v)}</b></div>`).join('');
+}
+
+async function loadTable() {
+  const isAll = tab === 'all';
+  $('statusBox').hidden = !isAll;
+  const data = await api(`/api/admin/${isAll ? 'transactions' : 'success-transactions'}?${buildQuery()}`);
+
+  $('thead').innerHTML = isAll
+    ? '<tr><th>Created</th><th>Hub reference</th><th>Bank reference</th><th>Payer</th><th>Payee</th><th>Amount</th><th>Status</th><th>Code</th><th>Message</th><th>Attempts</th><th>Completed</th></tr>'
+    : '<tr><th>Created</th><th>Success at</th><th>Hub reference</th><th>Bank reference</th><th>Payer</th><th>Payee</th><th>Amount</th><th>Bank processed</th></tr>';
+
+  $('tbody').innerHTML = data.items.map(t => isAll
+    ? `<tr><td>${fmt(t.createdAt)}</td><td>${esc(t.hubReference)}</td><td>${esc(t.bankReference || '—')}</td>
+       <td>${esc(t.payerAccount)}<br><span class="muted">${esc(t.payerName)}</span></td>
+       <td>${esc(t.payeeAccount)}<br><span class="muted">${esc(t.payeeName)}</span></td>
+       <td>${money(t.amount)} ${esc(t.currency)}</td><td class="${t.status}">${t.status}</td>
+       <td>${esc(t.responseCode || '')}</td><td>${esc(t.responseMessage || '')}</td>
+       <td>${t.attemptCount}</td><td>${fmt(t.completedAt)}</td></tr>`
+    : `<tr><td>${fmt(t.transactionCreatedAt)}</td><td>${fmt(t.successAt)}</td><td>${esc(t.hubReference)}</td>
+       <td>${esc(t.bankReference || '—')}</td>
+       <td>${esc(t.payerAccount)}<br><span class="muted">${esc(t.payerName)}</span></td>
+       <td>${esc(t.payeeAccount)}<br><span class="muted">${esc(t.payeeName)}</span></td>
+       <td>${money(t.amount)} ${esc(t.currency)}</td><td>${fmt(t.bankProcessedAt)}</td></tr>`
+  ).join('') || '<tr><td colspan="11" class="muted">No transactions found.</td></tr>';
+
+  totalPages = Math.max(1, Math.ceil(data.total / pageSize));
+  $('info').textContent = `${data.total} rows · page ${page} of ${totalPages}`;
+  $('prev').disabled = page <= 1;
+  $('next').disabled = page >= totalPages;
+}
+
+/* ===================== API keys ===================== */
+
+let banks = [];
+
+function showReveal(title, note, key) {
+  $('revealTitle').textContent = title;
+  $('revealNote').textContent = note;
+  $('revealKey').textContent = key;          // textContent: the key is never interpreted as HTML
+  $('reveal').hidden = false;
+  $('reveal').scrollIntoView({ behavior: 'smooth' });
+}
+function hideReveal() { $('revealKey').textContent = ''; $('reveal').hidden = true; }
+
+async function loadKeys() {
+  const status = await api('/api/admin/keys/status');
+  banks = status.banks;
+  $('kmsWarn').hidden = status.masterKeyConfigured;
+  const options = banks.map(b => `<option value="${esc(b.code)}">${esc(b.name)} (${esc(b.code)})</option>`).join('');
+  if (!$('hubBank').options.length) { $('hubBank').innerHTML = options; $('bankBank').innerHTML = options; }
+
+  const hub = await api('/api/admin/keys/hub');
+  $('hubKeys').innerHTML = hub.map(k => `
+    <tr><td>${esc(k.bankCode)}</td><td>${esc(k.label || '—')}</td><td><code>${esc(k.keyPrefix)}…</code></td>
+      <td class="${k.state}">${k.state}</td><td>${fmt(k.createdAt)}<br><span class="muted">${esc(k.createdBy)}</span></td>
+      <td>${fmt(k.expiresAt)}</td><td>${fmt(k.lastUsedAt)}</td>
+      <td>${k.state === 'ACTIVE' ? `<button class="btn small" data-act="rotate" data-id="${k.id}">Rotate</button> ` : ''}
+          ${k.state === 'ACTIVE' || k.state === 'EXPIRING' ? `<button class="btn small danger" data-act="revoke-hub" data-id="${k.id}">Revoke</button>` : ''}</td></tr>`
+  ).join('') || '<tr><td colspan="8" class="muted">No Hub keys yet.</td></tr>';
+
+  const bank = await api('/api/admin/keys/bank');
+  $('bankKeys').innerHTML = bank.map(k => `
+    <tr><td>${esc(k.bankCode)}</td><td><code>${esc(k.keyHint)}</code></td><td class="${k.status}">${k.status}</td>
+      <td>${fmt(k.createdAt)}<br><span class="muted">${esc(k.createdBy)}</span></td>
+      <td>${fmt(k.retiredAt)}</td><td>${fmt(k.lastUsedAt)}</td>
+      <td>${k.status === 'ACTIVE' ? `<button class="btn small danger" data-act="revoke-bank" data-id="${k.id}">Revoke</button>` : ''}</td></tr>`
+  ).join('') || '<tr><td colspan="7" class="muted">No stored bank keys yet. The key from user-secrets (if any) is used until you save one here.</td></tr>';
+
+  await loadAudit();
+}
+
+async function loadAudit() {
+  const data = await api(`/api/admin/keys/audit?page=${auditPage}&pageSize=${pageSize}`);
+  $('audit').innerHTML = data.items.map(a => `
+    <tr><td>${fmt(a.occurredAt)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td>${esc(a.keyType)}</td>
+      <td>${esc(a.keyId ?? '—')}</td><td>${esc(a.bankCode || '—')}</td><td>${esc(a.details || '')}</td><td>${esc(a.ipAddress || '')}</td></tr>`
+  ).join('') || '<tr><td colspan="8" class="muted">No key activity yet.</td></tr>';
+  auditPages = Math.max(1, Math.ceil(data.total / pageSize));
+  $('auditInfo').textContent = `${data.total} entries · page ${auditPage} of ${auditPages}`;
+  $('auditPrev').disabled = auditPage <= 1;
+  $('auditNext').disabled = auditPage >= auditPages;
+}
+
+$('issueHub').addEventListener('click', async () => {
+  const r = await call('POST', '/api/admin/keys/hub', { bankCode: $('hubBank').value, label: $('hubLabel').value });
+  if (!r.ok) return alert(r.data?.message || 'Could not issue the key.');
+  $('hubLabel').value = '';
+  showReveal('New Hub key for ' + r.data.bankCode,
+    'Copy it now and send it to the bank developer over a private channel. It cannot be shown again.', r.data.plainKey);
+  loadKeys();
+});
+
+$('setBank').addEventListener('click', async () => {
+  const r = await call('POST', '/api/admin/keys/bank', { bankCode: $('bankBank').value, apiKey: $('bankKey').value });
+  if (!r.ok) return alert(r.data?.message || 'Could not save the key.');
+  $('bankKey').value = '';
+  alert('Saved (encrypted). Previous active key was retired. Key: ' + r.data.hint);
+  loadKeys();
+});
+
+// Buttons inside the key tables
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+
+  if (btn.dataset.act === 'rotate') {
+    const hours = prompt('How many hours should the OLD key keep working? (0-168)', '24');
+    if (hours === null) return;
+    const r = await call('POST', `/api/admin/keys/hub/${id}/rotate`, { graceHours: Number(hours) });
+    if (!r.ok) return alert(r.data?.message || 'Rotation failed.');
+    showReveal('Replacement key for ' + r.data.bankCode,
+      `Give this key to the bank. The old key stops working at ${fmt(r.data.oldKeyExpiresAt)}.`, r.data.plainKey);
+  } else if (btn.dataset.act === 'revoke-hub') {
+    if (!confirm('Revoke this Hub key now? Calls using it will be rejected immediately.')) return;
+    const r = await call('POST', `/api/admin/keys/hub/${id}/revoke`);
+    if (!r.ok) return alert(r.data?.message || 'Revoke failed.');
+  } else if (btn.dataset.act === 'revoke-bank') {
+    if (!confirm('Revoke this bank key? The Hub cannot call the bank until you save a new key.')) return;
+    const r = await call('POST', `/api/admin/keys/bank/${id}/revoke`);
+    if (!r.ok) return alert(r.data?.message || 'Revoke failed.');
+  }
+  loadKeys();
+});
+
+$('copyKey').addEventListener('click', async () => {
+  await navigator.clipboard.writeText($('revealKey').textContent);
+  $('copyKey').textContent = 'Copied';
+  setTimeout(() => $('copyKey').textContent = 'Copy', 1500);
+});
+$('closeReveal').addEventListener('click', hideReveal);
+$('auditPrev').addEventListener('click', () => { if (auditPage > 1) { auditPage--; loadAudit(); } });
+$('auditNext').addEventListener('click', () => { if (auditPage < auditPages) { auditPage++; loadAudit(); } });
+
+/* ===================== Tabs and shared controls ===================== */
+
+function switchTab(name) {
+  tab = name; page = 1;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  const isKeys = name === 'keys';
+  $('txPanel').hidden = isKeys;
+  $('keysPanel').hidden = !isKeys;
+  if (isKeys) loadKeys(); else { hideReveal(); loadSummary(); loadTable(); }
+}
+
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+$('apply').addEventListener('click', () => { page = 1; loadTable(); loadSummary(); });
+$('reset').addEventListener('click', () => {
+  ['status', 'search', 'from', 'to'].forEach(id => $(id).value = ''); page = 1; loadTable();
+});
+$('prev').addEventListener('click', () => { if (page > 1) { page--; loadTable(); } });
+$('next').addEventListener('click', () => { if (page < totalPages) { page++; loadTable(); } });
+$('logout').addEventListener('click', async () => {
+  await fetch('/api/admin/logout', { method: 'POST' });
+  location.href = '/login.html';
+});
+
+(async () => {
+  const me = await api('/api/admin/me');      // redirects to login if not signed in
+  $('who').textContent = 'Signed in as ' + me.username;
+  switchTab('all');
+})();
+</script>
+</body>
+</html>

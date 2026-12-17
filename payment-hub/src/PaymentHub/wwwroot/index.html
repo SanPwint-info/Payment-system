@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment Hub</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#667085; --line:#d9dde5;
+          --accent:#2457c5; --ok:#1a7f4b; --bad:#c0392b; --wait:#b7791f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171d; --card:#1d222b; --text:#e7eaf0; --muted:#9aa3b2; --line:#323946;
+            --accent:#6c9bff; --ok:#3ecf8e; --bad:#ff6b5b; --wait:#f0b429; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+  header { display:flex; justify-content:space-between; align-items:center; }
+  header a { color:var(--accent); font-size:14px; text-decoration:none; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  input, select { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-size:15px; }
+  button { margin-top:16px; width:100%; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .status { font-size:22px; font-weight:700; }
+  .SUCCESS { color:var(--ok); } .FAILED { color:var(--bad); } .PENDING, .UNKNOWN { color:var(--wait); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  .wrap { overflow-x:auto; }
+  .muted { color:var(--muted); font-size:13px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Payment Hub</h1>
+    <a href="/login.html">Admin login</a>
+  </header>
+
+  <form class="card" id="payForm">
+    <div class="grid">
+      <div><label>Bank</label><select name="bankCode"><option value="CBANK">Core Bank</option></select></div>
+      <div><label>Currency</label><input name="currency" value="MMK" readonly></div>
+      <div><label>Payer account</label><input name="payerAccount" required></div>
+      <div><label>Payer name</label><input name="payerName" required></div>
+      <div><label>Payee account</label><input name="payeeAccount" required></div>
+      <div><label>Payee name</label><input name="payeeName" required></div>
+      <div><label>Amount (whole MMK)</label><input name="amount" type="number" step="1" min="1" required></div>
+      <div><label>Purpose</label><input name="purpose" maxlength="140"></div>
+    </div>
+    <button id="payBtn" type="submit">Pay</button>
+  </form>
+
+  <div class="card" id="result" hidden></div>
+
+</main>
+
+<script>
+const form = document.getElementById('payForm');
+const btn = document.getElementById('payBtn');
+const result = document.getElementById('result');
+let pendingKey = null;       // reused if the user retries after a network error
+
+const label = s => s === 'SUCCESS' ? 'Success' : s === 'FAILED' ? 'Failed' : 'Processing…';
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+let currentId = null;   // the payment shown in the big result card (the latest one submitted)
+
+function renderResult(p) {
+  result.hidden = false;
+  result.innerHTML = `
+    <div class="status ${p.status}">${label(p.status)}</div>
+    <p>Reference: <b>${esc(p.hubReference)}</b> · Bank ref: ${esc(p.bankReference || '—')}</p>
+    <p>${esc(p.amount)} ${esc(p.currency)} · Code ${esc(p.responseCode || '—')} · ${esc(p.responseMessage || '')}</p>`;
+}
+
+// Older payments keep polling in the background, so only the LATEST payment
+// is allowed to update the result card.
+function show(p) {
+  if (p.id !== currentId) return;
+  // Final answer from the bank -> open the Success / Failed page.
+  if (p.status === 'SUCCESS') { location.href = '/payment/success?id=' + encodeURIComponent(p.id); return; }
+  if (p.status === 'FAILED')  { location.href = '/payment/failed?id=' + encodeURIComponent(p.id); return; }
+  renderResult(p);   // PENDING / UNKNOWN: stay here and keep polling
+}
+
+// Poll a single payment until the bank's final answer is known.
+async function poll(id) {
+  for (let i = 0; i < 60; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const res = await fetch(`/api/payments/${id}`);
+    if (!res.ok) return;
+    const p = await res.json();
+    show(p);
+    if (p.status === 'SUCCESS' || p.status === 'FAILED') return;
+  }
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  btn.disabled = true;
+  pendingKey ??= crypto.randomUUID();
+  const data = Object.fromEntries(new FormData(form));
+  data.amount = Number(data.amount);
+  data.currency = data.currency.toUpperCase();
+  try {
+    const res = await fetch('/api/payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': pendingKey },
+      body: JSON.stringify(data)
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      result.hidden = false;
+      result.innerHTML = `<div class="status FAILED">Error</div><p>${esc(body.message || body.title)}</p>`;
+      return;
+    }
+    pendingKey = null;          // request reached the Hub -> next payment gets a new key
+    currentId = body.id;
+    show(body);
+    if (body.status === 'PENDING' || body.status === 'UNKNOWN') poll(body.id);
+  } catch {
+    result.hidden = false;
+    result.innerHTML = `<div class="status UNKNOWN">Network error</div><p>Press Pay again. The same idempotency key is reused, so you will not be charged twice.</p>`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

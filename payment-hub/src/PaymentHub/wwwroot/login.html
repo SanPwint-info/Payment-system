@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin login - Payment Hub</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#667085; --line:#d9dde5; --accent:#2457c5; --bad:#c0392b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171d; --card:#1d222b; --text:#e7eaf0; --muted:#9aa3b2; --line:#323946; --accent:#6c9bff; --bad:#ff6b5b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  form { width:100%; max-width:360px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px; margin:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  input { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font-size:15px; }
+  button { margin-top:20px; width:100%; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:16px; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  #msg { color:var(--bad); font-size:14px; margin-top:12px; min-height:18px; }
+  a { color:var(--accent); font-size:14px; text-decoration:none; }
+</style>
+</head>
+<body>
+<form id="loginForm">
+  <h2>Admin login</h2>
+  <label>Username</label>
+  <input name="username" autocomplete="username" required autofocus>
+  <label>Password</label>
+  <input name="password" type="password" autocomplete="current-password" required>
+  <button id="btn" type="submit">Log in</button>
+  <div id="msg"></div>
+  <a href="/">← Back to payment page</a>
+</form>
+<script>
+document.getElementById('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn');
+  const msg = document.getElementById('msg');
+  btn.disabled = true; msg.textContent = '';
+  try {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(new FormData(e.target)))
+    });
+    if (res.ok) { location.href = '/admin.html'; return; }
+    msg.textContent = res.status === 429 ? 'Too many attempts. Please wait a minute.' : 'Invalid username or password.';
+  } catch {
+    msg.textContent = 'Cannot reach the server.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

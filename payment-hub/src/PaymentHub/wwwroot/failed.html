@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment failed</title>
+<link rel="stylesheet" href="/css/result.css">
+</head>
+<body>
+<main>
+  <div class="banner" id="demoBanner" hidden>
+    Preview with sample data. Other reasons:
+    <a href="/payment/failed?code=51">Insufficient funds</a>
+    <a href="/payment/failed?code=14">Invalid account</a>
+    <a href="/payment/failed?code=12">Invalid transaction</a>
+    <a href="/payment/failed?code=41">Blocked account</a>
+    <a href="/payment/failed?code=H401">Service error</a>
+  </div>
+
+  <div class="card" id="card"><p class="muted">Loading…</p></div>
+</main>
+
+<script src="/js/result.js"></script>
+<script>
+function render(p) {
+  document.getElementById('card').innerHTML = `
+    <div class="icon bad">✕</div>
+    <h1>Payment failed</h1>
+    <p class="reason">${esc(friendlyReason(p.responseCode, p.responseMessage))}</p>
+    <div class="amount">${money(p.amount)} ${esc(p.currency)}</div>
+    <dl>
+      <div><dt>Reference</dt><dd>${esc(p.hubReference)}</dd></div>
+      <div><dt>From account</dt><dd>${esc(maskAccount(p.payerAccount))}</dd></div>
+      <div><dt>To account</dt><dd>${esc(maskAccount(p.payeeAccount))}</dd></div>
+      <div><dt>Date</dt><dd>${esc(fmtDate(p.completedAt))}</dd></div>
+    </dl>
+    <p class="muted">No money was taken for this payment.</p>
+    <div class="actions"><a class="primary" href="/">Try again</a></div>`;
+}
+initResultPage('FAILED', render);
+</script>
+</body>
+</html>
