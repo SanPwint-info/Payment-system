@@ -186,7 +186,43 @@ static bool IsValidKey(string key, string expectedHash)
         Encoding.UTF8.GetBytes(hash),
         Encoding.UTF8.GetBytes(expectedHash));
 }
+// GET /api/v1/accounts/{accountNumber}/balance
+// Read-only. Requires X-Bank-Api-Key, same as the payment endpoints.
+app.MapGet("/api/v1/accounts/{accountNumber}/balance", (HttpRequest http, string accountNumber) =>
+{
+    if (!http.Headers.TryGetValue("X-Bank-Api-Key", out var rawKey) ||
+        !IsValidKey(rawKey.ToString(), expectedKeyHash))
+    {
+        return Results.Json(new
+        {
+            messageType = "0210",
+            status = "ERROR",
+            code = "INVALID_API_KEY",
+            message = "API key is missing or invalid."
+        }, statusCode: 401);
+    }
 
+    lock (sync)
+    {
+        if (!accounts.TryGetValue(accountNumber, out var balance))
+        {
+            return Results.Json(new
+            {
+                status = "ERROR",
+                code = "INVALID_ACCOUNT",
+                message = "Account not found."
+            }, statusCode: 404);
+        }
+
+        return Results.Ok(new
+        {
+            accountNumber,
+            currency = Currency,
+            balance = balance.ToString("0", CultureInfo.InvariantCulture),
+            status = "OK"
+        });
+    }
+});
 app.Run();
 
 // Request and response shapes

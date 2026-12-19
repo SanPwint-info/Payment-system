@@ -19,6 +19,7 @@ builder.Services.AddHttpClient<BankClient>(c => c.Timeout = Timeout.InfiniteTime
 builder.Services.AddScoped<PaymentService>();
 builder.Services.AddSingleton<MasterKeyCipher>();        // AES-GCM, master key from configuration
 builder.Services.AddScoped<KeyManagementService>();      // key issue / rotate / revoke / audit
+builder.Services.AddScoped<BankBalanceService>();
 builder.Services.Configure<ReconcilerOptions>(builder.Configuration.GetSection("Reconciler"));
 builder.Services.AddHostedService<PendingTransactionReconciler>();
 
